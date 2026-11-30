@@ -1,4 +1,4 @@
-##v2
+##v3
 # WORK ORDER: unattended paper work (read this first, every run)
 
 Written 30 Nov 2026 for Guy Brown (Huanui College). Guy is away. Nobody is watching this run, so nobody can answer questions. The aim is to get through as many papers as possible **without ever putting a mistake on the live site**.
@@ -75,6 +75,9 @@ Run the real builder (`tools/harness.js`, `genericBuilder`, `applyCieMarking`) o
 
 If any check fails and you cannot fix it by a clearly correct keyword change, put the question on `hold` with the failing check. Do not weaken a test to make it pass.
 
+9. **Run `node tools/check_staging.js <staging.csv> <renderDir>`** on your finished staging rows (export the `staging` tab to CSV: copy it into a scratch spreadsheet with `copy_sheet_to_another_spreadsheet`, delete the default Sheet1, download the CSV with Drive `download_file_content`, then trash the scratch file). It must print "all checks passed". It builds 200 random versions of every question through the real builder and checks: no null/undefined/NaN, model answer scores full, blank and "Yes" score 0, the printed numbers alone score 0, imageChoice has 4 different options. Convert the SVGs it writes to PNG (`rsvg-convert`) and LOOK at them: the CORRECT one must be physically right and the other three clearly wrong.
+10. **Keep your build script.** Put it in a branch named `build-<paper>` (for example `build-w25p24`) under `tools/rebuild/`, push the branch, and open a PR with the REST API (never merge it, never push to master). The checker and Guy need it to re-run your tests.
+
 ## 6. Tabs
 
 - `staging`: same 40 columns as "read from here". Same row rules (Rule 8: one id per whole question, params and computed values on the partIndex-0 row).
@@ -90,7 +93,7 @@ If any check fails and you cannot fix it by a clearly correct keyword change, pu
 
 ## 8. When you finish a run
 
-1. Write the `log` row.
+1. Write the `log` row (include the branch name of your build script and the result of check_staging.js).
 2. Re-read `staging` and confirm only the new rows were added and nothing in "read from here" changed (download the live tab, compare with the copy you took at the start).
 3. End with a short summary: paper, how many questions built, how many held and why, anything odd (for example a bug in an existing row; report it, never fix it).
 
