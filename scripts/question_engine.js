@@ -1,4 +1,4 @@
-// scripts/question_engine.js ##v10
+// scripts/question_engine.js ##v11
 
 // Convert plain text (from Google Sheets cells) to safe HTML for innerHTML:
 // newlines (Alt+Enter in Sheets) become <br> tags.
@@ -113,6 +113,51 @@ function cleanKeyword(kw) {
   return normaliseText(kw).replace(/^["'“”‘’]+|["'“”‘’]+$/g, "").trim();
 }
 
+
+// ---- algebra marking (##v11): safe expression parser, no eval ----
+// Tokens: numbers, single letters, + - * x / ^ ( ).  Adjacent atoms multiply (3pv/2).
+function parseExpr(text, tight) {
+  const t = String(text).toLowerCase().replace(/[−–—]/g, "-").replace(/[×·]/g, "*").replace(/½/g, "0.5")
+    .replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹⁻]+/g, (m) => "^" + m.replace(/./g, (c) => SUPERSCRIPT_DIGITS[c])).replace(/\s+/g, "");
+  const toks = t.match(/\d+\.?\d*|\.\d+|[a-z]|[-+*/^()]/g);
+  if (!toks || toks.join("") !== t) return null;
+  let i = 0; const vars = new Set();
+  const peek = () => toks[i];
+  function expr() { let n = term(); while (peek() === "+" || peek() === "-") { const o = toks[i++], r = term(); if (!r) return null; n = n && { o, l: n, r }; } return n; }
+  function term() { let n = unary(); while (n) { const p = peek(); if (p === "*" || p === "/") { i++; let r = unary(); if (!r) return null; if (tight && p === "/") { while (peek() !== undefined && peek() !== ")" && !/^[-+*/^]$/.test(peek())) { const q = unary(); if (!q) return null; r = { o: "*", l: r, r: q }; } } n = { o: p, l: n, r }; } else if (p !== undefined && p !== ")" && p !== "+" && p !== "-" && p !== "^") { const r = unary(); if (!r) return null; n = { o: "*", l: n, r }; } else break; } return n; }
+  function unary() { if (peek() === "-") { i++; const r = unary(); return r && { o: "neg", l: r }; } if (peek() === "+") { i++; return unary(); } return power(); }
+  function power() { const b = atom(); if (b && peek() === "^") { i++; const e = unary(); return e && { o: "^", l: b, r: e }; } return b; }
+  function atom() { const p = peek(); if (p === undefined) return null; if (p === "(") { i++; const n = expr(); if (!n || peek() !== ")") return null; i++; return n; } if (/^[\d.]/.test(p)) { i++; return { v: parseFloat(p) }; } if (/^[a-z]$/.test(p)) { i++; vars.add(p); return { s: p }; } return null; }
+  const tree = expr();
+  if (!tree || i !== toks.length) return null;
+  return { tree, vars: [...vars] };
+}
+function evalExpr(n, env) {
+  if (n.v !== undefined) return n.v; if (n.s) return env[n.s];
+  const l = evalExpr(n.l, env); if (n.o === "neg") return -l; const r = evalExpr(n.r, env);
+  return n.o === "+" ? l + r : n.o === "-" ? l - r : n.o === "*" ? l * r : n.o === "/" ? l / r : Math.pow(l, r);
+}
+const EXPR_PTS = [[1.3, 2.7, 0.9, 1.9, 3.1, 0.6, 2.2], [2.1, 0.8, 1.7, 3.3, 1.1, 2.9, 0.7], [0.7, 1.9, 2.6, 1.2, 2.4, 1.6, 3.4], [1.6, 3.2, 1.4, 0.8, 2.8, 2.3, 1.2], [2.9, 1.1, 3.0, 2.5, 0.9, 1.4, 2.0]];
+function exprMatches(ref, norm) {
+  const part = norm.slice(norm.lastIndexOf("=") + 1).replace(/\s+/g, "");
+  // letter x means "times" only when the reference has no variable x
+  const txt = ref.vars.includes("x") ? part : part.replace(/(?<=[\d)a-z])x(?=[\d(a-z])/g, "*");
+  // "3bt/2a" is read both ways: 3bt/(2a) and (3bt/2)a
+  return [false, true].some((tight) => {
+    const mine = parseExpr(txt, tight);
+    return !!mine && sameExpr(ref, mine);
+  });
+}
+function sameExpr(ref, mine) {
+  if (mine.vars.some((v) => !ref.vars.includes(v))) return false;
+  const all = ref.vars;
+  return EXPR_PTS.every((pt) => {
+    const env = {}; all.forEach((v, j) => { env[v] = pt[j % pt.length] + (Math.floor(j / pt.length) * 0.37); });
+    const a = evalExpr(ref.tree, env), b = evalExpr(mine.tree, env);
+    return Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a));
+  });
+}
+
 // Classify one keyword alternative:  {kind:'range'|'number'|'text', …}
 function classifyKeyword(kw) {
   const k = cleanKeyword(kw);
@@ -123,6 +168,10 @@ function classifyKeyword(kw) {
   }
   // "exact:V0" means the WHOLE answer must be exactly V0 (not just contain it).
   if (k.startsWith("exact:") && k.length > 6) return { kind: "exact", k: k.slice(6).trim() };
+  // "expr:REF" (##v11) = the student's answer (the part after the last "=") must be an
+  // algebraic expression EQUAL to REF for every value of its letters, e.g. "expr:2u-w"
+  // accepts 2U - W, -W + 2U, (4U-2W)/2. Only rows that use this prefix are affected.
+  if (k.startsWith("expr:") && k.length > 5) { const ref = parseExpr(k.slice(5)); if (ref) return { kind: "expr", k, ref, shown: k.slice(5).trim() }; }
   // "maxsf:N:V" (##v10) = the answer must equal V AND be written to at most N significant
   // figures, e.g. "maxsf:1:0.4" for an absolute uncertainty (CIE: 1 s.f.). Only rows that
   // use this prefix are affected.
@@ -148,6 +197,7 @@ function altMatches(kw, inp, tolPercent) {
   if (c.kind === "range") return inp.nums.some((t) => t.value >= c.lo && t.value <= c.hi);
   if (c.kind === "number") return inp.nums.some((t) => numbersAgree(t, c.e, tolPercent));
   if (c.kind === "exact") return inp.squash.replace(/[.\s]+$/, "") === c.k.replace(/\s+/g, "");
+  if (c.kind === "expr") return exprMatches(c.ref, inp.norm);
   if (c.kind === "maxsf") return inp.nums.some((t) => t.value === c.e.value && t.sf <= c.n);
   if (inp.norm.includes(c.k) || inp.squash.includes(c.k.replace(/\s+/g, ""))) return true;
   // same test ignoring the words the / a / an
@@ -876,6 +926,7 @@ function describeAlternative(kw, tolPercent) {
   }
   if (c.kind === "exact") return `exactly &ldquo;${c.k}&rdquo;`;
   if (c.kind === "maxsf") return `&ldquo;${c.shown}&rdquo; (to no more than ${c.n} s.f.)`;
+  if (c.kind === "expr") return `an expression equal to &ldquo;${c.shown}&rdquo;`;
   return `&ldquo;${c.k}&rdquo;`;
 }
 
@@ -958,7 +1009,7 @@ function exampleForMark(m, vocabText) {
   const show = (kw) => {
     const c = classifyKeyword(kw);
     if (c.kind === "range") return `${c.lo} to ${c.hi}`;
-    const orig = String(kw).replace(/^\s*exact:\s*/i, "").replace(/^\s*maxsf:\s*\d+\s*:\s*/i, "").trim();
+    const orig = String(kw).replace(/^\s*expr:\s*/i, "").replace(/^\s*exact:\s*/i, "").replace(/^\s*maxsf:\s*\d+\s*:\s*/i, "").trim();
     const sci = /^([-+]?\d+(?:\.\d+)?)e([-+]?\d+)$/i.exec(orig);          // 4.92e+3 -> 4.92 × 10³
     if (sci) {
       const sup = String(parseInt(sci[2], 10)).replace(/[-0-9]/g, (d) => "⁻⁰¹²³⁴⁵⁶⁷⁸⁹"["-0123456789".indexOf(d)]);
