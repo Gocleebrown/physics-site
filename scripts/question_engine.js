@@ -117,7 +117,7 @@ function cleanKeyword(kw) {
 // ---- algebra marking (##v11): safe expression parser, no eval ----
 // Tokens: numbers, single letters, + - * x / ^ ( ).  Adjacent atoms multiply (3pv/2).
 function parseExpr(text, tight) {
-  const t = String(text).toLowerCase().replace(/[−–—]/g, "-").replace(/[×·]/g, "*").replace(/½/g, "0.5")
+  const t = String(text).toLowerCase().replace(/[−–—]/g, "-").replace(/[×·]/g, "*").replace(/÷/g, "/").replace(/½/g, "0.5")
     .replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹⁻]+/g, (m) => "^" + m.replace(/./g, (c) => SUPERSCRIPT_DIGITS[c])).replace(/\s+/g, "");
   const toks = t.match(/\d+\.?\d*|\.\d+|[a-z]|[-+*/^()]/g);
   if (!toks || toks.join("") !== t) return null;
@@ -139,13 +139,19 @@ function evalExpr(n, env) {
 }
 const EXPR_PTS = [[1.3, 2.7, 0.9, 1.9, 3.1, 0.6, 2.2], [2.1, 0.8, 1.7, 3.3, 1.1, 2.9, 0.7], [0.7, 1.9, 2.6, 1.2, 2.4, 1.6, 3.4], [1.6, 3.2, 1.4, 0.8, 2.8, 2.3, 1.2], [2.9, 1.1, 3.0, 2.5, 0.9, 1.4, 2.0]];
 function exprMatches(ref, norm) {
-  const part = norm.slice(norm.lastIndexOf("=") + 1).replace(/\s+/g, "");
-  // letter x means "times" only when the reference has no variable x
-  const txt = ref.vars.includes("x") ? part : part.replace(/(?<=[\d)a-z])x(?=[\d(a-z])/g, "*");
-  // "3bt/2a" is read both ways: 3bt/(2a) and (3bt/2)a
-  return [false, true].some((tight) => {
-    const mine = parseExpr(txt, tight);
-    return !!mine && sameExpr(ref, mine);
+  // the answer may hold several expressions ("2u-w and -u", "q = 2u-w; q = -u"): any one
+  // segment (split at = , ; : and the words and / then) may be the expression
+  const segs = norm.split(/[=,;:]|\band\b|\bthen\b/);
+  return segs.some((seg) => {
+    const part = seg.replace(/\s+/g, "");
+    if (!part) return false;
+    // letter x means "times" only when the reference has no variable x
+    const txt = ref.vars.includes("x") ? part : part.replace(/(?<=[\d)a-z])x(?=[\d(a-z])/g, "*");
+    // "3bt/2a" is read both ways: 3bt/(2a) and (3bt/2)a
+    return [false, true].some((tight) => {
+      const mine = parseExpr(txt, tight);
+      return !!mine && sameExpr(ref, mine);
+    });
   });
 }
 function sameExpr(ref, mine) {
@@ -168,7 +174,7 @@ function classifyKeyword(kw) {
   }
   // "exact:V0" means the WHOLE answer must be exactly V0 (not just contain it).
   if (k.startsWith("exact:") && k.length > 6) return { kind: "exact", k: k.slice(6).trim() };
-  // "expr:REF" (##v11) = the student's answer (the part after the last "=") must be an
+  // "expr:REF" (##v11) = the student's answer (any one part of it between = , ; : or "and") must be an
   // algebraic expression EQUAL to REF for every value of its letters, e.g. "expr:2u-w"
   // accepts 2U - W, -W + 2U, (4U-2W)/2. Only rows that use this prefix are affected.
   if (k.startsWith("expr:") && k.length > 5) { const ref = parseExpr(k.slice(5)); if (ref) return { kind: "expr", k, ref, shown: k.slice(5).trim() }; }
