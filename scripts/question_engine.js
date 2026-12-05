@@ -141,9 +141,12 @@ const EXPR_PTS = [[1.3, 2.7, 0.9, 1.9, 3.1, 0.6, 2.2], [2.1, 0.8, 1.7, 3.3, 1.1,
 function exprMatches(ref, norm) {
   // the answer may hold several expressions ("2u-w and -u", "q = 2u-w; q = -u"): any one
   // segment (split at = , ; : and the words and / then) may be the expression
-  const segs = norm.split(/[=,;:]|\band\b|\bthen\b/);
+  const segs = norm.split(/[=,;:]|\band\b|\bthen\b|(?=\([a-d]\))/);
   return segs.some((seg) => {
-    const part = seg.replace(/\s+/g, "");
+    let part = seg.replace(/\s+/g, "");
+    // drop a leading label such as (a) or (b), unless that letter is one of the reference letters
+    const lb = /^\(([a-d])\)/.exec(part);
+    if (lb && !ref.vars.includes(lb[1])) part = part.slice(lb[0].length);
     if (!part) return false;
     // letter x means "times" only when the reference has no variable x
     const txt = ref.vars.includes("x") ? part : part.replace(/(?<=[\d)a-z])x(?=[\d(a-z])/g, "*");

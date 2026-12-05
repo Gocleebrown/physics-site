@@ -5,3 +5,5 @@ const T=[['expr:2u-w','2U − W',1],['expr:2u-w','-W + 2U',1],['expr:2u-w','Q = 
 let bad=0;for(const [k,a,e] of T){const r=!!m(k,a);if(r!==!!e){bad++;console.log('FAIL',k,JSON.stringify(a),r)}}console.log('expr tests failed:',bad,'of',T.length);
 const T2=[['expr:2u-w','compression 2u-w',0],['expr:2u-w','thermal energy = 2U - W; cooling: -U',1],['expr:-u','2U - W and -U',1],['expr:2u-w','-U and 2U+W',0],['expr:e/b','v = E ÷ B',1],['expr:e/b','v = B/E',0],['expr:e/b','E/B',1]];
 let bad2=0;for(const [k,a,e] of T2){const r=!!m(k,a);if(r!==!!e){bad2++;console.log('FAIL2',k,JSON.stringify(a),r)}}console.log('segment tests failed:',bad2,'of',T2.length);
+const T3=[['expr:2u-w','(a) 2U - W (b) -U',1],['expr:-u','(a) 2U - W (b) -U',1],['expr:2u-w','(a) 2U + W (b) -U',0],['expr:a+b','(a) a+b',0]];
+let bad3=0;for(const [k,a,e] of T3){const r=!!m(k,a);if(r!==!!e){bad3++;console.log('FAIL3',k,JSON.stringify(a),r)}}console.log('label tests failed:',bad3,'of',T3.length);
